@@ -1,5 +1,7 @@
 # nmem-lint
 
+[![ci](https://github.com/DavidMusk93/nmem-lint/actions/workflows/ci.yml/badge.svg)](https://github.com/DavidMusk93/nmem-lint/actions/workflows/ci.yml)
+
 `nmem-lint` validates an nmem Markdown draft before `memory_add`. It parses
 Markdown into an AST, checks the durable-memory structure, and emits a
 versioned JSON receipt. It does not call nmem or infer whether the claims are
@@ -195,3 +197,7 @@ CARGO_TARGET_DIR=.tmp/cargo-target/nmem-lint \
   --all-targets \
   -- -D warnings
 ```
+
+## License
+
+Released under the MIT License; see `LICENSE`.
