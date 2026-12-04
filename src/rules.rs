@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pulldown_cmark::HeadingLevel;
 
-use crate::diagram::{check_diagrams, declared_semantic_profiles, valid_ascii_diagram};
+use crate::diagram::{Diagram, check_diagrams, declared_semantic_profiles, inspect_diagram};
 use crate::markdown::{MarkdownDocument, parse_markdown};
 use crate::model::{
     CheckRequest, DocumentStats, LintReport, Profile, REPORT_SCHEMA_VERSION, UnitType, Violation,
@@ -22,9 +22,14 @@ const FORBIDDEN_HEADINGS: [&str; 5] = ["context", "evidence", "flow", "lessons",
 pub fn check_memory(request: &CheckRequest<'_>) -> LintReport {
     let document = parse_markdown(request.content);
     let profiles = effective_profiles(request.unit_type, request.profiles);
+    let diagrams: Vec<_> = document.code_blocks.iter().map(inspect_diagram).collect();
+    let ascii_diagrams = diagrams
+        .iter()
+        .filter(|diagram| matches!(diagram, Diagram::Valid))
+        .count();
     let mut violations = Vec::new();
 
-    check_profile_set(&profiles, &document, &mut violations);
+    check_profile_set(&profiles, &document, ascii_diagrams, &mut violations);
     check_title(&document, &mut violations);
     check_headings(&document, &mut violations);
     check_required_sections(request.unit_type, &document, &mut violations);
@@ -33,17 +38,13 @@ pub fn check_memory(request: &CheckRequest<'_>) -> LintReport {
     check_raw_html(&document, &mut violations);
     crate::evidence::check_evidence_format(&document, &mut violations);
     check_successor_chain(&document, &mut violations);
-    check_diagrams(&profiles, &document, &mut violations);
+    check_diagrams(&profiles, &document, &diagrams, &mut violations);
 
     let stats = DocumentStats {
         headings: document.headings.len(),
         tables: document.tables.len(),
         paragraphs: document.paragraphs.len(),
-        ascii_diagrams: document
-            .code_blocks
-            .iter()
-            .filter(|block| valid_ascii_diagram(block))
-            .count(),
+        ascii_diagrams,
     };
     LintReport {
         schema_version: REPORT_SCHEMA_VERSION,
@@ -75,6 +76,7 @@ fn effective_profiles(unit_type: UnitType, requested: &[Profile]) -> Vec<Profile
 fn check_profile_set(
     profiles: &[Profile],
     document: &MarkdownDocument,
+    ascii_diagrams: usize,
     violations: &mut Vec<Violation>,
 ) {
     if profiles.len() > 1 && profiles.contains(&Profile::General) {
@@ -85,8 +87,7 @@ fn check_profile_set(
             None,
         ));
     }
-    if profiles.contains(&Profile::General) && document.code_blocks.iter().any(valid_ascii_diagram)
-    {
+    if profiles.contains(&Profile::General) && ascii_diagrams > 0 {
         violations.push(violation(
             "NMEM012",
             "`general` cannot be used when the document contains an ASCII graph",

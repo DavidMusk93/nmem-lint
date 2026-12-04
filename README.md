@@ -51,6 +51,11 @@ labels are allowed; Unicode box-drawing and arrow glyphs are not. Semantic
 section headings must match the selected profiles, so `general` cannot hide an
 attribution, design, solution, or procedure section.
 
+Each recognizable `text` diagram must keep box sides, closing borders and
+consecutive vertical connectors in their display columns. `NMEM022` points to
+the offending source line and section, even if another diagram in the same
+section is valid.
+
 The governing behavior is in
 [`docs/designs/nmem-lint.md`](../../docs/designs/nmem-lint.md). Authoring and
 write/readback procedure is in

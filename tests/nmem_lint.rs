@@ -222,7 +222,7 @@ fn rejects_ascii_boxes_with_mismatched_display_widths() {
     ));
 
     assert!(!report.valid);
-    assert!(violation_codes(&report).contains(&"NMEM006"));
+    assert!(violation_codes(&report).contains(&"NMEM022"));
 }
 
 #[test]
@@ -239,6 +239,47 @@ fn allows_complete_ascii_boxes_as_nodes() {
 
     assert!(report.valid, "{:#?}", report.violations);
     assert_eq!(report.stats.ascii_diagrams, 1);
+}
+
+#[test]
+fn rejects_a_shifted_box_even_when_the_graph_has_two_good_boxes() {
+    let aligned = "+------+\n| 开始 |\n+------+\n   |\n   v\n\
+                   +------+\n| 中间 |\n+------+\n   |\n   v\n\
+                   +------+\n| 结束 |\n+------+";
+    // An otherwise valid diagram in the same section must not hide this one.
+    let input = VALID_ATTRIBUTION.replace(
+        "## 不变量与边界",
+        &format!("```text\n{aligned}\n```\n\n## 不变量与边界"),
+    );
+    let check = |input| check_memory(&request(input, UnitType::Learning, &[Profile::Attribution]));
+    assert!(check(&input).valid);
+
+    let drifted = input.replace("| 中间 |", "| 中间|");
+    let line = drifted.lines().position(|row| row == "| 中间|").unwrap() + 1;
+    let report = check(&drifted);
+    assert!(!report.valid);
+    assert_eq!(report.stats.ascii_diagrams, 1);
+    assert!(
+        report.violations.iter().any(|violation| {
+            violation.code == "NMEM022"
+                && violation.section.as_deref() == Some("归因图")
+                && violation.line == Some(line)
+        }),
+        "{:?}",
+        report.violations
+    );
+}
+
+#[test]
+fn rejects_vertical_connectors_that_shift_between_rows() {
+    let drifted = VALID_ATTRIBUTION.replacen("      v", "       v", 1);
+    let report = check_memory(&request(
+        &drifted,
+        UnitType::Learning,
+        &[Profile::Attribution],
+    ));
+    assert!(!report.valid);
+    assert!(violation_codes(&report).contains(&"NMEM022"));
 }
 
 #[test]

@@ -1,0 +1,11 @@
+[package]
+name = "ascii-graph-layout"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Display-column alignment checks for fenced ASCII diagrams"
+publish = false
+
+[dependencies]
+unicode-width = "0.2"

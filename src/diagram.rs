@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
+use ascii_graph_layout::{Issue, IssueKind, inspect};
 use pulldown_cmark::HeadingLevel;
-use unicode_width::UnicodeWidthStr;
 
 use crate::markdown::{CodeBlock, MarkdownDocument};
 use crate::model::{Profile, Violation};
@@ -9,8 +9,22 @@ use crate::model::{Profile, Violation};
 pub(crate) fn check_diagrams(
     profiles: &[Profile],
     document: &MarkdownDocument,
+    diagrams: &[Diagram],
     violations: &mut Vec<Violation>,
 ) {
+    // Inspect each candidate, including extra diagrams in a satisfied section.
+    for (block, diagram) in document.code_blocks.iter().zip(diagrams) {
+        if let Diagram::Misaligned(issues) = diagram {
+            violations.extend(issues.iter().map(|issue| {
+                violation(
+                    "NMEM022",
+                    &issue.message,
+                    Some(block.line + 1 + issue.row),
+                    block.section.clone(),
+                )
+            }));
+        }
+    }
     for profile in profiles
         .iter()
         .copied()
@@ -19,7 +33,8 @@ pub(crate) fn check_diagrams(
         let section_blocks = document
             .code_blocks
             .iter()
-            .filter(|block| {
+            .zip(diagrams)
+            .filter(|(block, _)| {
                 block
                     .section
                     .as_deref()
@@ -42,13 +57,13 @@ pub(crate) fn check_diagrams(
 
         if section_blocks
             .iter()
-            .any(|block| valid_ascii_diagram(block))
+            .any(|(_, diagram)| matches!(diagram, Diagram::Valid | Diagram::Misaligned(_)))
         {
             continue;
         }
-        if let Some(block) = section_blocks
+        if let Some((block, _)) = section_blocks
             .iter()
-            .find(|block| block.is_text_fence && uses_unicode_graph_glyph(&block.content))
+            .find(|(_, diagram)| matches!(diagram, Diagram::Unicode))
         {
             violations.push(violation(
                 "NMEM005",
@@ -60,9 +75,9 @@ pub(crate) fn check_diagrams(
         }
         let block = section_blocks
             .iter()
-            .find(|block| block.is_text_fence)
-            .copied()
-            .unwrap_or(section_blocks[0]);
+            .find(|(block, _)| block.is_text_fence)
+            .unwrap_or(&section_blocks[0])
+            .0;
         violations.push(violation(
             "NMEM006",
             "diagram must be a fenced `text` block with at least two nodes and two connectors",
@@ -72,10 +87,43 @@ pub(crate) fn check_diagrams(
     }
 }
 
-pub(crate) fn valid_ascii_diagram(block: &CodeBlock) -> bool {
-    block.is_text_fence
-        && !uses_unicode_graph_glyph(&block.content)
-        && looks_like_graph(&block.content)
+pub(crate) enum Diagram {
+    Other,
+    Unicode,
+    Misaligned(Vec<Issue>),
+    Valid,
+}
+
+pub(crate) fn inspect_diagram(block: &CodeBlock) -> Diagram {
+    if !block.is_text_fence {
+        return Diagram::Other;
+    }
+    if uses_unicode_graph_glyph(&block.content) {
+        return Diagram::Unicode;
+    }
+
+    let rows: Vec<_> = block.content.lines().collect();
+    let connectors: usize = rows.iter().map(|row| count_connectors(row.trim())).sum();
+    if connectors < 2 {
+        return Diagram::Other;
+    }
+
+    let layout = inspect(&rows);
+    let bracket_nodes: usize = rows.iter().map(|row| count_bracket_nodes(row)).sum();
+    let enough_nodes = bracket_nodes >= 2 || layout.complete_boxes >= 2;
+    if !layout.issues.is_empty()
+        && (enough_nodes
+            || layout
+                .issues
+                .iter()
+                .any(|issue| issue.kind == IssueKind::Box))
+    {
+        Diagram::Misaligned(layout.issues)
+    } else if enough_nodes {
+        Diagram::Valid
+    } else {
+        Diagram::Other
+    }
 }
 
 pub(crate) fn declared_semantic_profiles(document: &MarkdownDocument) -> BTreeSet<Profile> {
@@ -116,24 +164,6 @@ fn profile_name(profile: Profile) -> &'static str {
     }
 }
 
-fn looks_like_graph(content: &str) -> bool {
-    let lines = content
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>();
-    let bracket_nodes = lines
-        .iter()
-        .map(|line| count_bracket_nodes(line))
-        .sum::<usize>();
-    let complete_boxes = count_complete_boxes(&lines);
-    let connectors = lines
-        .iter()
-        .map(|line| count_connectors(line))
-        .sum::<usize>();
-    (bracket_nodes >= 2 || complete_boxes >= 2) && connectors >= 2
-}
-
 fn count_connectors(line: &str) -> usize {
     if line.len() > 1 && line.starts_with('|') && line.ends_with('|') {
         return 0;
@@ -172,47 +202,6 @@ fn count_bracket_nodes(line: &str) -> usize {
         remaining = &after_open[close + 1..];
     }
     count
-}
-
-fn count_complete_boxes(lines: &[&str]) -> usize {
-    let mut count = 0;
-    let mut index = 0;
-    while index + 2 < lines.len() {
-        let top = lines[index];
-        if !is_box_border(top) {
-            index += 1;
-            continue;
-        }
-
-        let mut bottom = index + 1;
-        let mut has_label = false;
-        let width = UnicodeWidthStr::width(top);
-        while bottom < lines.len() && is_box_side(lines[bottom], width) {
-            has_label = true;
-            bottom += 1;
-        }
-        if has_label && bottom < lines.len() && lines[bottom] == top {
-            count += 1;
-            index = bottom + 1;
-        } else {
-            index += 1;
-        }
-    }
-    count
-}
-
-fn is_box_border(line: &str) -> bool {
-    line.strip_prefix('+')
-        .and_then(|value| value.strip_suffix('+'))
-        .is_some_and(|middle| middle.len() >= 3 && middle.chars().all(|character| character == '-'))
-}
-
-fn is_box_side(line: &str, expected_width: usize) -> bool {
-    line.strip_prefix('|')
-        .and_then(|value| value.strip_suffix('|'))
-        .is_some_and(|middle| {
-            !middle.trim().is_empty() && UnicodeWidthStr::width(line) == expected_width
-        })
 }
 
 fn uses_unicode_graph_glyph(content: &str) -> bool {

@@ -53,6 +53,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ascii-graph-layout"
+version = "0.1.0"
+dependencies = [
+ "unicode-width",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -186,13 +193,13 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "nmem-lint"
 version = "0.1.0"
 dependencies = [
+ "ascii-graph-layout",
  "clap",
  "pulldown-cmark",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
- "unicode-width",
 ]
 
 [[package]]
